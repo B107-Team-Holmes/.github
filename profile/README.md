@@ -32,9 +32,11 @@
   - [🔬 핵심 기술 상세](#-핵심-기술-상세)
     - [LLM 보조형 파싱 프로파일 생성](#llm-보조형-파싱-프로파일-생성)
     - [Run–End 페어링과 실행 흐름 복원](#runend-페어링과-실행-흐름-복원)
+    - [오류 후보 판정과 근거](#오류-후보-판정과-근거)
     - [정상 기준 기반 편차 탐지](#정상-기준-기반-편차-탐지)
     - [근거 기반 AI 사건 원인 분석](#근거-기반-ai-사건-원인-분석)
     - [대용량 로그 처리와 오프라인 데스크톱 배포](#대용량-로그-처리와-오프라인-데스크톱-배포)
+    - [GitLab CI/CD와 배포 파이프라인](#gitlab-cicd와-배포-파이프라인)
 
 ## 🔍 서비스 소개
 
@@ -257,7 +259,46 @@ flowchart LR
 
 ### Run–End 페어링과 실행 흐름 복원
 
-정규화된 이벤트의 시작(Run)과 종료(End)를 짝지어 Process–Step–Function 계층을 복원합니다. 정상 종료, End 누락, 중복 Run, 고아 End를 구분해 판정하고, 시각이 역전된 경우에도 근거와 계산 불가 이유를 남깁니다. Function은 같은 PM sequence 로그의 기록 순서로 Step에 연결해 공정 타임라인에서 그 Step이 호출한 Submodule 기록(센서값 등)을 함께 보여 줍니다.
+정규화된 이벤트의 시작(Run)과 종료(End)를 짝지어 Process–Step–Function 계층을 복원합니다. 설비 로그에는 실행 ID가 없으므로 **(층, PM, Submodule, 함수 이름)** 이 같은 Run·End끼리만 짝짓고, Subfunction은 부모 Function 안에서만 찾습니다.
+
+| 순서 | 정렬 기준 | 쓰는 곳 |
+| :-- | :-- | :-- |
+| 타임라인 순서 | 시각 → 파일 → 원문 위치 | 화면 타임라인·CSV |
+| 복원 순서 | 같은 로그 흐름의 **원문 기록 순서** (파일 순 → byte offset) | Run–End 짝·계층·귀속 |
+
+시각이 거꾸로 가도 줄 순서는 바꾸지 않고 역전만 표시합니다. 중간 시간 파일이 빠지면 기록이 없었는지 파일을 잃었는지 로그로 알 수 없으므로 흐름을 잇지 않고 끊습니다.
+
+| 짝 상태 | 판정 조건 | 수행 시간 |
+| :-- | :-- | :-- |
+| `paired` | 실제 End가 있음. 같은 키에서 아직 열린 Run 중 **가장 최근 것**과 짝 (스택) | Run → End |
+| `boundary_only` | 자기 End는 없지만 확인된 상위 종료가 닫음 (부모 Function End, 다음 Step) | Run → 경계 |
+| `missing_end` | 끝까지 관측했는데 End가 없음 | 계산 안 함 |
+| `range_cut` | 선택 범위 끝·빠진 시간 파일로 관측이 잘려 End를 못 봄 | 계산 안 함 |
+| `duplicate_run` | 같은 키의 더 늦은 Run이 있는데 이 Run만 열린 채 남음 | 계산 안 함 |
+| `orphan_end` | End만 있고 맞는 Run이 없음. 가상 Run·시작 시각을 만들지 않음 | 계산 안 함 |
+
+- **겹친 실행은 스택(LIFO)으로**: 같은 함수가 겹쳐 실행된 더미 로그에서 단순 순차로 짝지으면 실제 ABORTED 실행 하나가 사라지는 것을 확인하고, End를 가장 최근에 열린 Run과 짝짓도록 정했습니다.
+- **End 미기록 10분 규칙**: `missing_end` 실행에만, 마지막 귀속 기록부터 관측 끝까지 10분 이상 비면 '시간 기반 누락 후보'라는 확신도를 붙입니다. 실제 End가 있으면 오래 걸려도 후보가 아닙니다.
+- **상태 축 분리**: 짝 상태 · End 상태(원문 그대로) · 웨이퍼 표시 · AI 최종 분류를 섞지 않고, 계산할 수 없는 값은 0이 아니라 `null`과 이유(`end_not_recorded`, `negative_duration` 등)로 남깁니다.
+
+Function은 같은 PM sequence 로그의 기록 순서로 Step에 연결해 공정 타임라인에서 그 Step이 호출한 Submodule 기록(센서값 등)을 함께 보여 줍니다.
+
+### 오류 후보 판정과 근거
+
+수많은 알람·ERROR 중 먼저 볼 것을 코드 규칙으로 **오류 후보**와 수치 근거로 만들고, 핵심 오류·특이사항 같은 최종 분류는 AI가 정합니다. 근거 줄이 없는 사건은 만들지 않으며, 사건 ID는 `규칙 ID:기준 줄`이라 같은 입력이면 사건·근거·수치가 항상 같습니다.
+
+| 유형 | 규칙 | 기준 줄 · 한 사건으로 묶는 범위 |
+| :-- | :-- | :-- |
+| error | 공정·Function 중단 (ABORTED) | End ABORTED 줄 · 그 실행의 ERROR·결과 줄, 호출 관계로 확인된 Function |
+| error | ERROR 줄 | 첫 ERROR 줄 · 같은 실행 + 같은 문장 틀의 ERROR |
+| alarm | 알람 구간 | 첫 ACT · 같은 PM·알람 ID의 ACT부터 첫 CLR까지 |
+| structure | End 미기록 · 고아 End · 중복 Run · Subfunction End 누락 · PROC 뒤 POST 없음 | Run–End 짝 결과 그대로 |
+| duration | 수행 시간 편차 | 정상 기준 평균 대비 **5% 초과** 항목을 공정당 하나로 |
+| parameter | 센서 값 범위 이탈 | 공정 시간 안 센서 평균이 정상 기준 허용 범위 밖 |
+
+- **근거 역할**: 사건마다 기준 줄(trigger) 1개와 묶인 줄(related), 앞선 WARN(preceding), 실행 경계(boundary)를 원문 위치와 함께 저장합니다.
+- **알람 연결의 확신도 구분**: 중단 실행에 귀속된 알람은 `attributed`, 같은 PM에서 시각만 겹치는 알람은 `time_only`로 나눠 적고, `time_only`는 원인으로 확정하지 않습니다.
+- **반복 묶음**: 하루 206만 줄에서 같은 Function 중단이 반복돼 후보가 43,140개 나오던 것을, 공정 밖 반복을 하나로 묶고 반복 수를 붙여 **686개**로 줄였습니다.
 
 ### 정상 기준 기반 편차 탐지
 
@@ -289,8 +330,46 @@ flowchart LR
 | 병렬 분석 대기열 | 최대 3개 분석을 동시에 실행하고 나머지는 접수 순으로 대기, SQLite는 단일 writer로 배치 저장 |
 | 파일 단위 격리 | 크기 상한을 넘거나 읽지 못한 파일만 분석에서 제외하고 사유를 결과에 표시 |
 | 대용량 검증 | 하루치 약 2,200개 파일·200만 줄 규모에서 단계별 파일·줄·실행·사건 수 일치를 확인 |
+| 저장 병목 개선 | 저장 단계를 트랜잭션별로 나눠 재서 시각 순서 인덱스의 쓰기 증폭(약 1GB DB에 20GB 기록)을 원인으로 찾고, 실행 귀속 인덱스를 부분 인덱스로 바꾸고 파일당 쓰기 트랜잭션을 줄여 이벤트 저장의 디스크 쓰기를 **약 14.4GB → 5.3GB**로 줄임 |
 | 오프라인 설치본 | Electron Builder로 Windows embeddable Python을 동봉한 설치 파일을 생성 |
 | 안전한 진단 로그 | 오류 코드·개수·시간만 기록하고 로그 원문·경로·키·프롬프트는 남기지 않음 |
+
+### GitLab CI/CD와 배포 파이프라인
+
+MR마다 테스트·보안 검사·AI 리뷰를 돌리고, `dev`에 병합되면 EC2 웹 미리보기를 다시 띄워 팀원이 exe 빌드 없이 최신 기능을 확인합니다. 버전 태그를 달면 오프라인 Windows 설치 파일까지 만들어 Package Registry에 올립니다.
+
+```mermaid
+flowchart LR
+    FEAT["feat/* 브랜치"] -->|MR 생성·push| MR
+    subgraph MR["MR 파이프라인"]
+        direction TB
+        C1["api-contract<br/>API 계약 검사"]
+        C2["backend · frontend<br/>바뀐 경로만 테스트"]
+        C3["secrets<br/>키·실제 로그 유출 차단"]
+        C4["ai-review<br/>AI 코드리뷰 댓글"]
+    end
+    MR -->|"Pipelines must succeed"| DEV["dev 병합"]
+    DEV --> SAME["tested-in-mr<br/>MR과 같으면 재테스트 생략"]
+    SAME --> PREVIEW["preview-deploy<br/>EC2 웹 미리보기"]
+    DEV --> SLOW["backend-slow<br/>오래 걸리는 테스트"]
+    TAG["v* 태그"] --> PKG["package-backend → package-windows<br/>Python 동봉 NSIS 설치 파일"]
+    PREVIEW --> MM["Mattermost 결과 카드"]
+    SLOW -->|실패 시| MM
+```
+
+| 검사 | 하는 일 | 병합 |
+| :-- | :-- | :-- |
+| 보호 브랜치 · Pipelines must succeed | `dev`·`main` 직접 push 금지, MR 파이프라인이 통과해야 병합 | 차단 |
+| `api-contract` | OpenAPI 계약·참고 조회 검사, CI 스크립트 테스트 (항상 실행) | 차단 |
+| `backend` · `frontend` | pytest 1,600여 개 / 모델 테스트·타입 검사·빌드. `rules: changes`로 바뀐 경로에만 실행 | 차단 |
+| `secrets` | gitleaks로 키·토큰 검사 + 허용된 합성 로그 경로 밖 `*.log` 추가 차단 (실제 설비 로그 유출 방지) | 차단 |
+| `windows-backend-bundle` | Linux에서 Windows 백엔드 번들 조립·해시·오프라인 재조립 검사 | 차단 |
+| `ai-review` | Claude가 문제 후보를 찾고, 후보마다 코드에서 다시 검증한 지적만 MR 댓글 하나로 | 경고만 |
+| `backend-slow` | 1초 넘는 테스트·CSV 10만 행·로그 생성기 시나리오 e2e | 경고만 (`dev` 실패 시 알림) |
+
+- **러너 분리**: 테스트용 docker 러너와 배포용 shell 러너(Protected, 보호 브랜치 잡만)를 나눠 배포가 테스트 대기열 뒤에 줄 서지 않게 하고, 같은 MR에 새 push가 오면 옛 파이프라인을 자동 취소합니다.
+- **되돌리기**: 미리보기가 깨지면 GitLab Environments에서 이전 배포로 Rollback합니다.
+- 병합이 몰린 기간에는 BE 테스트를 `dev` 병합 뒤로 미루는 스위치(`SKIP_BE_TESTS_IN_MR`)를 썼습니다.
 
 ---
 
