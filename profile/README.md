@@ -91,7 +91,8 @@ SHERLOG는 실시간 감시기가 아니라, 문제 발생·SW 패치·정기 �
   <tr>
     <td align="center" valign="top" width="33%">
       <img src="https://raw.githubusercontent.com/B107-Team-Holmes/.github/main/profile/assets/team/geum-junyeong-sherlock.png" alt="금준영 프로필" width="160" /><br />
-      <strong>금준영</strong><br />DATA<br /><br /><br />
+      <strong>금준영</strong><br />DATA<br />
+      <a href="https://github.com/ssafy1530302">@ssafy1530302</a><br /><br />
       로그 파싱·공통 이벤트 변환<br />파싱 프로파일 설계·검증<br />데이터 품질 검사
     </td>
     <td align="center" valign="top" width="33%">
