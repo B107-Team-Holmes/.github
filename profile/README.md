@@ -97,7 +97,8 @@ SHERLOG는 실시간 감시기가 아니라, 문제 발생·SW 패치·정기 �
     </td>
     <td align="center" valign="top" width="33%">
       <img src="https://raw.githubusercontent.com/B107-Team-Holmes/.github/main/profile/assets/team/ha-suyeon-sherlock.png" alt="하수연 프로필" width="160" /><br />
-      <strong>하수연</strong><br />FE<br /><br /><br />
+      <strong>하수연</strong><br />FE<br />
+      <a href="https://github.com/haruzora1-creator">@haruzora1-creator</a><br /><br />
       Electron 앱 셸·새 분석 흐름<br />모듈 등록·파싱 프로파일 화면<br />분석 진행·작업 상태
     </td>
     <td align="center" valign="top" width="33%">
