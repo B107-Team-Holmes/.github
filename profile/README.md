@@ -175,30 +175,7 @@ SHERLOG는 실시간 감시기가 아니라, 문제 발생·SW 패치·정기 �
 
 ## 🏗 시스템 아키텍처
 
-```mermaid
-flowchart LR
-    subgraph PC["Windows PC · 오프라인 설치본"]
-        direction LR
-        UI["Electron + React<br/>데스크톱 UI"]
-        API["FastAPI 로컬 엔진<br/>(동봉 Python)"]
-        subgraph ENGINE["분석 파이프라인"]
-            direction TB
-            DATA["DATA<br/>파싱·공통 이벤트 변환"]
-            BE2["BE 2<br/>Run–End 페어링·실행 흐름 복원<br/>정상 기준·오류 후보·비교"]
-            AI["AI<br/>프로파일 생성·사건 원인 분석<br/>인용 검증"]
-        end
-        DB[("SQLite<br/>결과 DB")]
-        LOGS[/"설비 로그 폴더<br/>(읽기 전용)"/]
-    end
-    LLM["사내 LLM<br/>OpenAI 호환 API"]
-
-    UI <-->|"IPC bridge · HTTP"| API
-    API --> DATA --> BE2 --> DB
-    LOGS --> DATA
-    API -->|"사용자 명시 요청 시"| AI
-    AI <--> LLM
-    AI --> DB
-```
+![SHERLOG 시스템 아키텍처](https://raw.githubusercontent.com/B107-Team-Holmes/.github/main/profile/assets/architecture/SHERLOG_architecture.png)
 
 - **Desktop**: Electron 앱이 동봉한 Python FastAPI 엔진을 실행·종료하며 로컬 HTTP로 통신
 - **DATA**: 승인된 파싱 프로파일로 Sequence·Submodule·Alarm 로그를 공통 이벤트(`ParsedEvent`)로 변환, 원문 위치 보존
