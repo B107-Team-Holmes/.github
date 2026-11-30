@@ -83,7 +83,8 @@ SHERLOG는 실시간 감시기가 아니라, 문제 발생·SW 패치·정기 �
     </td>
     <td align="center" valign="top" width="33%">
       <img src="https://raw.githubusercontent.com/B107-Team-Holmes/.github/main/profile/assets/team/jeong-uichan-sherlock.png" alt="정의찬 프로필" width="160" /><br />
-      <strong>정의찬</strong><br />AI<br /><br /><br />
+      <strong>정의찬</strong><br />AI<br />
+      <a href="https://github.com/uichan01">@uichan01</a><br /><br />
       LLM 파싱 프로파일 생성<br />근거 기반 사건 원인 분석<br />구조화 응답·인용 검증
     </td>
   </tr>
